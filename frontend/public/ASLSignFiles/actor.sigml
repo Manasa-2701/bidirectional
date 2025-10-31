@@ -1,0 +1,21 @@
+<sigml>
+
+	<hns_sign gloss="actor">
+		<hamnosys_nonmanual>
+			<hnm_mouthpicture picture="actor"/>
+		</hamnosys_nonmanual>
+		<hamnosys_manual>
+			<!-- ASL Actor: Both hands, A handshape, alternating circular motion -->
+			<hamsymmlr/>
+			<hamalternatingmotion/>
+			<hamfist/>
+			<hamthumboutmod/>
+			<hamextfingero/>
+			<hampalmd/>
+			<hamchest/>
+			<hamswinging/>
+			<hamrepeatfromstart/>
+		</hamnosys_manual>
+	</hns_sign>
+
+</sigml>

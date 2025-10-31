@@ -1,0 +1,18 @@
+<sigml>
+	<hns_sign gloss="hello">
+		<hamnosys_nonmanual>
+			<hnm_mouthpicture picture="hello"/>
+		</hamnosys_nonmanual>
+		<hamnosys_manual>
+			<!-- Wave-style Hello: hand in front of head, palm forward, side-to-side motion -->
+			<hamflathand/>
+			<hamthumboutmod/>
+			<hamextfingeru/>
+			<hampalmf/>
+			<hamhead/>
+			<hammoveright/>
+			<hammoveleft/>
+			<hamrepeatfromstart/>
+		</hamnosys_manual>
+	</hns_sign>
+</sigml>

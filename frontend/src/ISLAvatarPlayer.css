@@ -1,0 +1,133 @@
+.isl-avatar-player {
+  background: white;
+  border-radius: 15px;
+  padding: 20px;
+  box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+  margin: 20px 0;
+}
+
+.avatar-container h3 {
+  color: #667eea;
+  text-align: center;
+  margin-bottom: 15px;
+  font-size: 24px;
+}
+
+.avatar-loading {
+  text-align: center;
+  padding: 40px;
+  color: #666;
+}
+
+.avatar-controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  margin: 15px 0;
+  flex-wrap: wrap;
+}
+
+.avatar-btn {
+  padding: 12px 24px;
+  border-radius: 20px;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  transition: all 0.3s;
+}
+
+.avatar-btn-primary {
+  background: #667eea;
+  color: white;
+}
+
+.avatar-btn-primary:hover:not(:disabled) {
+  background: #5a6fd8;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 8px rgba(102, 126, 234, 0.3);
+}
+
+.avatar-btn-secondary {
+  background: #6c757d;
+  color: white;
+}
+
+.avatar-btn-secondary:hover:not(:disabled) {
+  background: #5a6268;
+  transform: translateY(-2px);
+}
+
+.avatar-btn:disabled {
+  background: #ccc;
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.avatar-status {
+  padding: 15px;
+  background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+  border-radius: 10px;
+  margin-top: 15px;
+}
+
+.current-sign-display {
+  text-align: center;
+  padding: 10px;
+  background: white;
+  border-radius: 8px;
+  margin-bottom: 10px;
+  border-left: 4px solid #667eea;
+}
+
+.sign-label {
+  color: #666;
+  font-size: 14px;
+  margin-right: 10px;
+}
+
+.sign-word {
+  color: #667eea;
+  font-size: 20px;
+  font-weight: bold;
+}
+
+.signs-queue {
+  text-align: center;
+  padding: 10px;
+}
+
+.queue-label {
+  color: #666;
+  font-size: 14px;
+  display: block;
+  margin-bottom: 8px;
+}
+
+.queue-words {
+  color: #333;
+  font-size: 16px;
+  font-weight: 500;
+  display: inline-block;
+  padding: 8px 16px;
+  background: white;
+  border-radius: 20px;
+  border: 2px solid #667eea;
+}
+
+.no-signs-message {
+  text-align: center;
+  color: #999;
+  font-style: italic;
+  margin: 0;
+}
+
+/* CWASA specific overrides */
+.CWASAAvatar {
+  background: #f8f9fa !important;
+}
+
+
+
+

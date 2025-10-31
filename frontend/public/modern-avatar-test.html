@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Modern ISL Avatar Test</title>
+    
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+            margin: 0;
+        }
+        .test-container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #667eea;
+            text-align: center;
+        }
+        .avatar-container {
+            width: 100%;
+            height: 400px;
+            border: 2px solid #667eea;
+            border-radius: 10px;
+            margin: 20px 0;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+        .avatar {
+            width: 200px;
+            height: 300px;
+            background: #fff;
+            border-radius: 20px;
+            position: relative;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            animation: float 3s ease-in-out infinite;
+        }
+        .avatar-head {
+            width: 80px;
+            height: 80px;
+            background: #ffdbac;
+            border-radius: 50%;
+            position: absolute;
+            top: 20px;
+            left: 60px;
+            border: 3px solid #333;
+        }
+        .avatar-eyes {
+            position: absolute;
+            top: 25px;
+            left: 20px;
+        }
+        .eye {
+            width: 8px;
+            height: 8px;
+            background: #333;
+            border-radius: 50%;
+            position: absolute;
+        }
+        .eye.left { left: 0px; }
+        .eye.right { left: 20px; }
+        .avatar-mouth {
+            width: 20px;
+            height: 10px;
+            border: 2px solid #333;
+            border-top: none;
+            border-radius: 0 0 20px 20px;
+            position: absolute;
+            top: 45px;
+            left: 30px;
+        }
+        .avatar-body {
+            width: 120px;
+            height: 150px;
+            background: #4a90e2;
+            border-radius: 10px;
+            position: absolute;
+            top: 100px;
+            left: 40px;
+            border: 3px solid #333;
+        }
+        .avatar-arms {
+            position: absolute;
+            top: 110px;
+        }
+        .arm {
+            width: 15px;
+            height: 80px;
+            background: #ffdbac;
+            border-radius: 10px;
+            position: absolute;
+            border: 2px solid #333;
+        }
+        .arm.left {
+            left: 20px;
+            transform-origin: top center;
+            animation: wave-left 2s ease-in-out infinite;
+        }
+        .arm.right {
+            right: 20px;
+            transform-origin: top center;
+            animation: wave-right 2s ease-in-out infinite 1s;
+        }
+        .avatar-legs {
+            position: absolute;
+            top: 240px;
+            left: 50px;
+        }
+        .leg {
+            width: 20px;
+            height: 60px;
+            background: #2c3e50;
+            border-radius: 10px;
+            position: absolute;
+            border: 2px solid #333;
+        }
+        .leg.left { left: 0px; }
+        .leg.right { left: 30px; }
+        
+        /* Animations */
+        @keyframes float {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-10px); }
+        }
+        
+        @keyframes wave-left {
+            0%, 100% { transform: rotate(0deg); }
+            50% { transform: rotate(-20deg); }
+        }
+        
+        @keyframes wave-right {
+            0%, 100% { transform: rotate(0deg); }
+            50% { transform: rotate(20deg); }
+        }
+        
+        @keyframes sign-hello {
+            0% { transform: rotate(0deg); }
+            25% { transform: rotate(-30deg); }
+            50% { transform: rotate(0deg); }
+            75% { transform: rotate(30deg); }
+            100% { transform: rotate(0deg); }
+        }
+        
+        @keyframes sign-eat {
+            0% { transform: translateY(0px) rotate(0deg); }
+            50% { transform: translateY(-20px) rotate(10deg); }
+            100% { transform: translateY(0px) rotate(0deg); }
+        }
+        
+        .signing .arm.left {
+            animation: sign-hello 2s ease-in-out;
+        }
+        
+        .eating .arm.right {
+            animation: sign-eat 2s ease-in-out;
+        }
+        
+        button {
+            padding: 12px 24px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+            transition: background 0.3s;
+        }
+        button:hover {
+            background: #5a6fd8;
+        }
+        .status {
+            padding: 15px;
+            margin: 15px 0;
+            background: #e8f5e9;
+            border-left: 4px solid #4caf50;
+            border-radius: 4px;
+        }
+        .sign-text {
+            color: white;
+            font-size: 24px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            margin-top: 20px;
+        }
+        .sign-description {
+            color: rgba(255,255,255,0.9);
+            font-size: 16px;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="test-container">
+        <h1>🙏 Modern ISL Avatar Test</h1>
+        
+        <div class="status">
+            ✅ Modern HTML5 Avatar Ready! No Java applets required.
+        </div>
+        
+        <!-- Modern Avatar Display Container -->
+        <div class="avatar-container">
+            <div class="avatar" id="avatar">
+                <div class="avatar-head">
+                    <div class="avatar-eyes">
+                        <div class="eye left"></div>
+                        <div class="eye right"></div>
+                    </div>
+                    <div class="avatar-mouth"></div>
+                </div>
+                <div class="avatar-body"></div>
+                <div class="avatar-arms">
+                    <div class="arm left"></div>
+                    <div class="arm right"></div>
+                </div>
+                <div class="avatar-legs">
+                    <div class="leg left"></div>
+                    <div class="leg right"></div>
+                </div>
+            </div>
+            <div class="sign-text" id="signText">Ready to sign!</div>
+            <div class="sign-description" id="signDescription">Click a button below to see the avatar perform ISL signs</div>
+        </div>
+        
+        <!-- Controls -->
+        <div style="text-align: center;">
+            <button onclick="playHello()">👋 Play Hello</button>
+            <button onclick="playEat()">🍽️ Play Eat</button>
+            <button onclick="playFood()">🍎 Play Food</button>
+            <button onclick="stopSigning()">⏹️ Stop</button>
+        </div>
+        
+        <!-- Info -->
+        <div class="status" style="margin-top: 20px;">
+            <h3>🎯 Modern Avatar Features:</h3>
+            <ul>
+                <li>✅ <strong>No Java Required:</strong> Works in all modern browsers</li>
+                <li>✅ <strong>HTML5/CSS3:</strong> Pure web technologies</li>
+                <li>✅ <strong>Responsive:</strong> Adapts to different screen sizes</li>
+                <li>✅ <strong>Animated:</strong> Smooth sign language animations</li>
+                <li>✅ <strong>Fast Loading:</strong> No external dependencies</li>
+            </ul>
+        </div>
+    </div>
+    
+    <script>
+        let isSigning = false;
+        
+        function updateSignText(text, description) {
+            document.getElementById('signText').textContent = text;
+            document.getElementById('signDescription').textContent = description;
+        }
+        
+        function playSign(className, text, description, duration = 3000) {
+            if (isSigning) return;
+            
+            isSigning = true;
+            const avatar = document.getElementById('avatar');
+            
+            // Remove any existing sign classes
+            avatar.classList.remove('signing', 'eating');
+            
+            // Add the new sign class
+            avatar.classList.add(className);
+            
+            // Update text
+            updateSignText(text, description);
+            
+            // Remove class after animation completes
+            setTimeout(() => {
+                avatar.classList.remove(className);
+                updateSignText('Ready to sign!', 'Click a button below to see the avatar perform ISL signs');
+                isSigning = false;
+            }, duration);
+        }
+        
+        function playHello() {
+            playSign('signing', '👋 HELLO', 'Waving hand gesture - ISL sign for greeting', 3000);
+        }
+        
+        function playEat() {
+            playSign('eating', '🍽️ EAT', 'Hand to mouth gesture - ISL sign for eating', 3000);
+        }
+        
+        function playFood() {
+            playSign('eating', '🍎 FOOD', 'Hand to mouth gesture - ISL sign for food', 3000);
+        }
+        
+        function stopSigning() {
+            const avatar = document.getElementById('avatar');
+            avatar.classList.remove('signing', 'eating');
+            updateSignText('Stopped', 'Animation stopped');
+            isSigning = false;
+        }
+        
+        // Auto-play demo
+        setTimeout(() => {
+            playHello();
+        }, 2000);
+    </script>
+</body>
+</html>
+
+
+

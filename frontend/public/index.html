@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sign Language Translator</title>
+    
+    <!-- ISL Avatar Player CSS and JS -->
+    <link rel="stylesheet" href="%PUBLIC_URL%/css/cwasa.css" />
+
+    <!-- CWASA compatibility shims to avoid undefined globals in some bundles -->
+    <script>
+        // Some CWASA builds reference a global variable `playerAvailableToPlay`.
+        // Define it to prevent ReferenceError during end-of-play callbacks.
+        if (typeof window.playerAvailableToPlay === 'undefined') { window.playerAvailableToPlay = true; }
+        if (typeof playerAvailableToPlay === 'undefined') { var playerAvailableToPlay = true; }
+
+        // Some builds also check `tuavatarLoaded` during texture setup.
+        // Provide a default truthy value.
+        if (typeof window.tuavatarLoaded === 'undefined') { window.tuavatarLoaded = true; }
+        if (typeof tuavatarLoaded === 'undefined') { var tuavatarLoaded = true; }
+    </script>
+
+    <!-- Load CWASA after shims so globals exist -->
+    <script type="text/javascript" src="%PUBLIC_URL%/js/allcsa.js"></script>
+
+    <!-- NOTE: CWASA is initialized by the React component (ISLAvatarPlayer.js) after mount -->
+</head>
+<body>
+    <div id="root"></div>
+</body>
+</html>
