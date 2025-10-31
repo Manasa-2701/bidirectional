@@ -49,6 +49,42 @@ const VideoCall = ({ userPreference = 'text' }) => {
   // ISL Avatar features
   const [avatarSignWords, setAvatarSignWords] = useState([]);
 
+  // Fallback: expand unknown words to letter-by-letter sequence (e.g., "eat" -> ["e","a","t"]).
+  // This mirrors the behavior shown in reference demos where missing words are fingerspelled.
+  const expandToLetterSequence = (words) => {
+    if (!Array.isArray(words)) return [];
+    const hasSignFor = (rawWord) => {
+      if (!rawWord) return false;
+      const k = rawWord.toLowerCase().trim();
+      if (!availableIslWords || availableIslWords.length === 0) return false;
+      const variants = [
+        k,
+        k.replace(/\s+/g, ' '),
+        k.replace(/\s+/g, ''),
+        k.replace(/\s+/g, '_'),
+        k.replace(/\s+/g, '-'),
+      ];
+      return variants.some(v => availableIslWords.some(w => (w || '').toLowerCase() === v));
+    };
+    const result = [];
+    for (const w of words) {
+      if (typeof w !== 'string') continue;
+      const trimmed = w.trim();
+      // If a whole-word sign exists, keep it as-is
+      if (hasSignFor(trimmed)) {
+        result.push(trimmed);
+      }
+      // Else, if it looks like a single word without spaces and longer than 1, fingerspell it.
+      else if (/^[a-z]+$/i.test(trimmed) && trimmed.length > 1) {
+        result.push(...trimmed.split(''));
+      } else if (trimmed.length > 0) {
+        // Keep tokens like multi-word phrases or single letters as-is
+        result.push(trimmed);
+      }
+    }
+    return result;
+  };
+
   useEffect(() => {
     // Generate a simple peer ID without external servers
     const generatePeerId = () => {
@@ -149,7 +185,8 @@ const VideoCall = ({ userPreference = 'text' }) => {
               const json = await response.json();
               if (json.success && json.result && Array.isArray(json.result.sign_words)) {
                 console.log('Received ISL sign words:', json.result.sign_words);
-                setAvatarSignWords(json.result.sign_words);
+                // Apply client-side fallback to fingerspell unknown words
+                setAvatarSignWords(expandToLetterSequence(json.result.sign_words));
               } else {
                 console.warn('No ISL sign words returned for text:', data.message);
               }
@@ -442,9 +479,9 @@ const VideoCall = ({ userPreference = 'text' }) => {
           return;
         }
 
-        // Update local avatar with sign words
+        // Update local avatar with sign words (fingerspell fallback applied)
         console.log('🎬 Avatar sign words:', data.result.sign_words);
-        setAvatarSignWords(data.result.sign_words);
+        setAvatarSignWords(expandToLetterSequence(data.result.sign_words));
 
         // Send sign words to the other person via Socket.IO (only if connected)
         if (isConnected) {

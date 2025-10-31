@@ -312,9 +312,22 @@ class ISLTextToSign:
                     'path': self.available_signs[sign]
                 })
             else:
-                # Try fingerspelling for short words
-                if len(word) <= 4:
-                    print(f"WARNING: No sign found for '{word}' - may need fingerspelling")
+                # Robust fallback: fingerspell any unknown word letter-by-letter
+                # to ensure avatar can animate even when a whole-word sign is missing
+                letters_added = False
+                for ch in word:
+                    if ch.isalpha():
+                        ch_key = ch.lower()
+                        if ch_key in self.available_signs:
+                            word_signs.append({
+                                'word': ch_key,
+                                'sign_key': ch_key,
+                                'path': self.available_signs[ch_key]
+                            })
+                            letters_added = True
+                if not letters_added:
+                    # Keep a warning for visibility in logs
+                    print(f"WARNING: No sign or letters available for '{word}'")
         
         # Combine phrases and words (sort by position for phrases)
         phrase_signs.sort(key=lambda x: x['position'])

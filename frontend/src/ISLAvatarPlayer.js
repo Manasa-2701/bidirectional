@@ -68,6 +68,24 @@ const ISLAvatarPlayer = ({ signWords = [], onPlayComplete, signFilesBase = '/Sig
         await new Promise(resolve => setTimeout(resolve, 3000));
       } catch (error) {
         console.error(`❌ Error playing sign ${word}:`, error);
+        // Fallback: fingerspell letters if whole-word SiGML fails to parse/play
+        if (/^[a-z]+$/i.test(cleanWord) && cleanWord.length > 1) {
+          console.log(`↩️ Fallback to letters for: ${word}`);
+          for (const ch of cleanWord.split('')) {
+            const letterURL = `${base}${ch}.sigml`;
+            setCurrentSign(ch);
+            try {
+              const urlInput = document.getElementById('URLText');
+              if (urlInput) {
+                urlInput.value = window.location.origin + letterURL;
+              }
+              window.CWASA.playSiGMLURL(letterURL);
+              await new Promise(resolve => setTimeout(resolve, 1500));
+            } catch (letterErr) {
+              console.warn(`Letter fallback failed for '${ch}':`, letterErr);
+            }
+          }
+        }
       }
     }
     
