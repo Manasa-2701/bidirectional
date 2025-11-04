@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import "./SignToText.css";
+import { FLASK_URL } from "./config";
 
 const SignToText = () => {
   const videoRef = useRef();
@@ -17,6 +18,11 @@ const SignToText = () => {
 
   const startCamera = async () => {
     try {
+      // Check if getUserMedia is available
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error("Camera access requires HTTPS or localhost. Please use HTTPS or access from the same computer.");
+      }
+      
       const stream = await navigator.mediaDevices.getUserMedia({ 
         video: { 
           width: 640, 
@@ -59,7 +65,7 @@ const SignToText = () => {
         formData.append('image', blob, 'sign.jpg');
 
         console.log('Sending request to /detect_sign');
-        const response = await fetch('http://localhost:5000/detect_sign', {
+        const response = await fetch(`${FLASK_URL}/detect_sign`, {
           method: 'POST',
           body: formData
         });

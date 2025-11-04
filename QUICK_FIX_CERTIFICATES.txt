@@ -1,0 +1,44 @@
+==================================================================
+QUICK FIX: Accept SSL Certificates
+==================================================================
+
+Your app is working, but the browser needs to trust the certificates first.
+
+FOLLOW THESE EXACT STEPS:
+
+1. Open a NEW browser tab (keep your app open)
+
+2. In the new tab, go to: https://localhost:3001/health
+   - You'll see a red warning page
+   - Click "Advanced" button (at the bottom)
+   - Click "Proceed to localhost (unsafe)"
+   - You should see: {"status":"OK",...}
+
+3. Open ANOTHER new browser tab
+
+4. In this tab, go to: https://localhost:5000/
+   - Again you'll see a red warning page
+   - Click "Advanced" button
+   - Click "Proceed to localhost (unsafe)"
+   - You should see: "Sign Language Translator Server is running!"
+
+5. Go back to your app tab (https://localhost:3000)
+
+6. Press Ctrl+Shift+R (hard refresh)
+
+7. The errors should be GONE! ✅
+
+==================================================================
+WHY THIS IS NEEDED:
+==================================================================
+
+Browsers don't trust self-signed certificates by default for security.
+Once you accept them manually, the browser will remember them.
+
+After accepting, you won't need to do this again!
+
+==================================================================
+
+
+
+

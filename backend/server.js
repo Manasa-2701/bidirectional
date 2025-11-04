@@ -1,20 +1,67 @@
 const express = require('express');
 const http = require('http');
+const https = require('https');
+const fs = require('fs');
+const path = require('path');
 const socketIo = require('socket.io');
 const cors = require('cors');
 
 const app = express();
-const server = http.createServer(app);
+
+// Check for SSL certificates
+let server;
+const certPath = path.resolve(__dirname, '..');
+
+try {
+  const certFiles = fs.existsSync(certPath) 
+    ? fs.readdirSync(certPath).filter(f => f.endsWith('.pem') && !f.includes('-key'))
+    : [];
+
+  if (certFiles.length > 0 && process.env.USE_HTTPS !== 'false') {
+    // Use HTTPS if certificate is found
+    const certFile = certFiles[0];
+    const keyFile = certFile.replace('.pem', '-key.pem');
+    const certFilePath = path.join(certPath, certFile);
+    const keyFilePath = path.join(certPath, keyFile);
+    
+    if (fs.existsSync(certFilePath) && fs.existsSync(keyFilePath)) {
+      const options = {
+        cert: fs.readFileSync(certFilePath),
+        key: fs.readFileSync(keyFilePath)
+      };
+      server = https.createServer(options, app);
+      console.log('🔒 Using HTTPS with certificate:', certFile);
+    } else {
+      server = http.createServer(app);
+      console.log('⚠️  Certificate files not found, using HTTP');
+    }
+  } else {
+    if (process.env.USE_HTTPS === 'false') {
+      server = http.createServer(app);
+      console.log('ℹ️  HTTPS disabled via environment variable, using HTTP');
+    } else {
+      server = http.createServer(app);
+      console.log('⚠️  No SSL certificates found, using HTTP');
+      console.log('💡 To enable HTTPS, run: generate_certs.bat');
+      console.log('💡 Or set USE_HTTPS=false to suppress this warning');
+    }
+  }
+} catch (error) {
+  server = http.createServer(app);
+  console.log('⚠️  Error checking for certificates, using HTTP:', error.message);
+}
 const io = socketIo(server, {
   cors: {
-    origin: ["http://localhost:3000", "http://localhost:3002"],
-    methods: ["GET", "POST"]
+    origin: true, // Allow all origins in development
+    methods: ["GET", "POST"],
+    credentials: true
   }
 });
 
-// Update CORS middleware to allow both ports
+// Update CORS middleware to allow network access
 app.use(cors({
-  origin: ["http://localhost:3000", "http://localhost:3002"]
+  origin: true, // Allow all origins in development
+  credentials: true
 }));
 app.use(express.json());
 
@@ -139,6 +186,36 @@ io.on('connection', (socket) => {
     }
   });
 
+  // ===== WebRTC signaling =====
+  socket.on('webrtc_join', (data = {}) => {
+    const username = data.username || `user_${socket.id.slice(0,5)}`;
+    const roomId = 'webrtc_room';
+    socket.join(roomId);
+    connectedUsers.set(socket.id, { username, roomId });
+    if (!rooms.has(roomId)) rooms.set(roomId, new Set());
+    rooms.get(roomId).add(socket.id);
+    console.log(`[WEBRTC] ${username} joined ${roomId}`);
+    socket.to(roomId).emit('webrtc_peer_joined', { socketId: socket.id, username });
+  });
+
+  socket.on('webrtc_offer', (data = {}) => {
+    const { to, sdp } = data;
+    if (!to || !sdp) return;
+    io.to(to).emit('webrtc_offer', { from: socket.id, sdp });
+  });
+
+  socket.on('webrtc_answer', (data = {}) => {
+    const { to, sdp } = data;
+    if (!to || !sdp) return;
+    io.to(to).emit('webrtc_answer', { from: socket.id, sdp });
+  });
+
+  socket.on('webrtc_ice_candidate', (data = {}) => {
+    const { to, candidate } = data;
+    if (!to || !candidate) return;
+    io.to(to).emit('webrtc_ice_candidate', { from: socket.id, candidate });
+  });
+
   // Leave room
   socket.on('leave_room', () => {
     const user = connectedUsers.get(socket.id);
@@ -195,8 +272,10 @@ app.get('/users', (req, res) => {
 });
 
 const PORT = process.env.PORT || 3001;
+const protocol = server instanceof https.Server ? 'https' : 'http';
 
-server.listen(PORT, () => {
+server.listen(PORT, '0.0.0.0', () => {
   console.log(`Real-time gesture sharing server running on port ${PORT}`);
-  console.log(`Health check: http://localhost:${PORT}/health`);
+  console.log(`Health check: ${protocol}://localhost:${PORT}/health`);
+  console.log(`🌐 Server accessible from network at ${protocol}://YOUR_IP:${PORT}`);
 });

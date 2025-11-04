@@ -91,6 +91,25 @@ sign-language-translator/
    - Login with credentials: `admin` / `password`
    - Allow camera access when prompted
 
+### Access from Another Device (Network Access)
+
+To access the app from another device on your network:
+
+**Basic Setup (No Camera)**
+1. Run `start_windows.bat` to start all servers
+2. Access from another device at `http://YOUR_IP:3000`
+
+**Camera Access Setup (Requires HTTPS)**
+1. Run `setup_https_auto.bat` to create SSL certificates
+2. Run `start_windows.bat` for backend servers
+3. Run `start_https_dev.bat` for React with HTTPS
+4. Access from another device at `https://YOUR_IP:3000`
+5. Accept the security warning to enable camera
+
+For detailed network and HTTPS setup, see:
+- **NETWORK_SETUP.md** - Network access configuration
+- **HTTPS_SETUP_GUIDE.md** - HTTPS setup for camera access
+
 ## 🎯 How to Use
 
 ### 1. Authentication

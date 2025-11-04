@@ -1,21 +1,38 @@
 import React, { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
-import Peer from "peerjs";
+// WebRTC - we'll use native RTCPeerConnection with Socket.IO signaling
 import "./VideoCall.css";
 import ISLAvatarPlayer from "./ISLAvatarPlayer";
+import { SOCKET_URL, FLASK_URL } from "./config";
 
-const socket = io("http://localhost:3001");  // Connect to Node.js server
+const socket = io(SOCKET_URL, {
+  reconnection: true,
+  reconnectionDelay: 1000,
+  reconnectionAttempts: 10,
+  transports: ["websocket", "polling"],
+  autoConnect: true,
+});
 
 const VideoCall = ({ userPreference = 'text' }) => {
   const myVideo = useRef();
   const remoteVideo = useRef();
   const canvasRef = useRef();
+  const overlayRef = useRef();
+  const isTranslatingRef = useRef(false);
   const [peerId, setPeerId] = useState("");
   const [remotePeerId, setRemotePeerId] = useState("");
-  const [peer, setPeer] = useState(null);
+  const [remoteSocketId, setRemoteSocketId] = useState(null);
+  const pcRef = useRef(null);
+  const localStreamRef = useRef(null);
   const [translation, setTranslation] = useState("");
   const [confidence, setConfidence] = useState(0);
   const [isTranslating, setIsTranslating] = useState(false);
+  const [numHands, setNumHands] = useState(0);
+  const [framesBuffered, setFramesBuffered] = useState(0);
+  const [framesNeeded, setFramesNeeded] = useState(30);
+  const [sttLoaded, setSttLoaded] = useState(null);
+  const [sttModelPath, setSttModelPath] = useState('');
+  const [alphabetModelStatus, setAlphabetModelStatus] = useState(null);
   const [translationHistory, setTranslationHistory] = useState([]);
   const [isConnected, setIsConnected] = useState(false);
   const [error, setError] = useState("");
@@ -85,63 +102,136 @@ const VideoCall = ({ userPreference = 'text' }) => {
     return result;
   };
 
-  useEffect(() => {
-    // Generate a simple peer ID without external servers
-    const generatePeerId = () => {
-      return 'peer_' + Math.random().toString(36).substr(2, 9);
-    };
+  // Prefer real ISL words from the dataset; fallback to letters per missing word
+  const buildPreferredSignWords = (text) => {
+    if (!text || typeof text !== 'string') return [];
+    const tokens = text.split(/\s+/).filter(Boolean);
+    const hasWord = (w) => Array.isArray(availableIslWords) && availableIslWords.includes(w.toLowerCase());
+    const result = [];
+    tokens.forEach((tok) => {
+      const key = tok.toLowerCase();
+      if (hasWord(key)) {
+        result.push(tok);
+      } else {
+        // fallback to per-letter fingerspelling for this token
+        tok.split('').forEach((ch) => result.push(ch));
+      }
+    });
+    return result;
+  };
 
-    const peerId = generatePeerId();
-    console.log("Generated peer ID:", peerId);
-    
-    // Set the peer ID immediately
-    setPeerId(peerId);
+  // Normalize provided sign words by replacing unknown words with letters
+  const normalizeSignWords = (arr) => {
+    const words = Array.isArray(arr) ? arr : [];
+    if (!Array.isArray(availableIslWords) || availableIslWords.length === 0) return words;
+    const hasWord = (w) => availableIslWords.includes(String(w).toLowerCase());
+    const out = [];
+    words.forEach((tok) => {
+      const s = String(tok || '').trim();
+      if (!s) return;
+      if (s.length > 1 && !hasWord(s.toLowerCase())) {
+        // replace missing word with its letters
+        s.split('').forEach((ch) => out.push(ch));
+      } else {
+        out.push(s);
+      }
+    });
+    return out;
+  };
+
+  // Helper: apply avatar words; if only letters, also trigger alphabet viewer
+  const applyAvatarWordsWithAlphabetFallback = (arr) => {
+    const words = Array.isArray(arr) ? arr : [];
+    setAvatarSignWords(words);
+    // If we only have single-letter tokens, also show alphabet sequence
+    if (words.length > 0 && words.every(w => typeof w === 'string' && w.length === 1)) {
+      setReceivedAlphabet(words);
+      setCurrentAlphabetIndex(0);
+      setIsReceivingAlphabet(true);
+    }
+  };
+
+  useEffect(() => {
+    const generatePeerId = () => 'peer_' + Math.random().toString(36).substr(2, 9);
+    const myId = generatePeerId();
+    setPeerId(myId);
     setIsConnected(true);
     setError("");
-    
-    // Join room with the generated peer ID
-    socket.emit("join_room", { username: `user_${peerId}` });
-    
-    // Create a mock peer object for compatibility
-    const mockPeer = {
-      id: peerId,
-      destroyed: false,
-      destroy: () => {
-        console.log("Mock peer destroyed");
-      },
-      call: (peerId, stream) => {
-        console.log("Mock call to:", peerId);
-        // This would be handled by our custom signaling
-        return {
-          answer: (stream) => console.log("Mock answer"),
-          on: (event, callback) => {
-            if (event === "stream") {
-              // Simulate receiving a stream
-              setTimeout(() => {
-                if (remoteVideo.current) {
-                  remoteVideo.current.srcObject = stream;
-                }
-              }, 1000);
-            }
-          }
-        };
-      },
-      on: (event, callback) => {
-        console.log("Mock peer event:", event);
+
+    // Join signaling rooms
+    socket.emit("join_room", { username: `user_${myId}` });
+    socket.emit("webrtc_join", { username: `user_${myId}` });
+
+    // Create RTCPeerConnection
+    const pc = new RTCPeerConnection({
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+      ]
+    });
+    pcRef.current = pc;
+
+    pc.onicecandidate = (e) => {
+      if (e.candidate) {
+        socket.emit('webrtc_ice_candidate', { candidate: e.candidate });
       }
     };
-    
-    setPeer(mockPeer);
+    pc.ontrack = (e) => {
+      if (remoteVideo.current) {
+        remoteVideo.current.srcObject = e.streams[0];
+      }
+    };
 
     navigator.mediaDevices.getUserMedia({ video: true, audio: true })
       .then((stream) => {
-        myVideo.current.srcObject = stream;
-
-        // Mock call handling for demo mode
-        console.log("Camera stream ready for demo mode");
+        localStreamRef.current = stream;
+        if (myVideo.current) myVideo.current.srcObject = stream;
+        stream.getTracks().forEach(track => pc.addTrack(track, stream));
 
         socket.on("user-connected", (userId) => {
           console.log("User connected:", userId);
+        });
+        // WebRTC signaling
+        socket.on('webrtc_peer_joined', async ({ socketId }) => {
+          try {
+            setRemoteSocketId(socketId);
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            socket.emit('webrtc_offer', { to: socketId, sdp: offer });
+          } catch (err) {
+            console.error('Offer error', err);
+          }
+        });
+
+        socket.on('webrtc_offer', async ({ from, sdp }) => {
+          try {
+            setRemoteSocketId(from);
+            await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            socket.emit('webrtc_answer', { to: from, sdp: answer });
+          } catch (err) {
+            console.error('Answer error', err);
+          }
+        });
+
+        socket.on('webrtc_answer', async ({ from, sdp }) => {
+          try {
+            setRemoteSocketId(from);
+            await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+          } catch (err) {
+            console.error('Set remote answer error', err);
+          }
+        });
+
+        socket.on('webrtc_ice_candidate', async ({ from, candidate }) => {
+          try {
+            setRemoteSocketId(prev => prev || from);
+            if (candidate) {
+              await pc.addIceCandidate(new RTCIceCandidate(candidate));
+            }
+          } catch (err) {
+            console.error('Add ICE error', err);
+          }
         });
         
         // Listen for received GIFs from other user
@@ -150,6 +240,89 @@ const VideoCall = ({ userPreference = 'text' }) => {
           console.log("Received GIFs data:", data);
           setReceivedGifs(data.gifs);
           setIsReceivingGifs(true);
+        });
+
+        // Listen for real-time sign-to-text; TEXT users see text, ISL users auto-play avatar
+        socket.on('realtime_translation_received', async (data) => {
+          console.log('Received realtime translation:', data);
+          if (!data || !data.translation) return;
+          const detectedWord = String(data.translation).trim();
+          if (!detectedWord || detectedWord === 'UNCERTAIN' || detectedWord === 'NO_HANDS_DETECTED') return;
+
+          if (userPreference === 'text') {
+            setReceivedMessages(prev => [...prev, {
+              message: detectedWord,
+              sender: data.sender || data.senderId || 'Sign Language User',
+              timestamp: new Date(),
+              confidence: data.confidence || 0,
+              type: 'sign_detection'
+            }]);
+            return;
+          }
+
+          if (userPreference && userPreference.toLowerCase() === 'isl') {
+            // Minimal change: prefer local SiGML if available (lowercased)
+            const lower = detectedWord.toLowerCase();
+            if (Array.isArray(availableIslWords) && availableIslWords.includes(lower)) {
+              applyAvatarWordsWithAlphabetFallback([lower]);
+              return;
+            }
+            try {
+              const resp = await fetch(`${FLASK_URL}/convert_text_to_avatar`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text: detectedWord })
+              });
+              if (resp.ok) {
+                const json = await resp.json();
+                const words = (json && json.result && Array.isArray(json.result.sign_words)) ? json.result.sign_words : [];
+                if (words.length > 0) {
+                  const normalized = normalizeSignWords(words);
+                  applyAvatarWordsWithAlphabetFallback(normalized);
+                } else {
+                  const preferred = buildPreferredSignWords(detectedWord);
+                  applyAvatarWordsWithAlphabetFallback(preferred.length > 0 ? preferred : expandToLetterSequence([detectedWord]));
+                }
+              } else {
+                const preferred = buildPreferredSignWords(detectedWord);
+                applyAvatarWordsWithAlphabetFallback(preferred.length > 0 ? preferred : expandToLetterSequence([detectedWord]));
+              }
+            } catch (e) {
+              console.error('ISL auto-play failed:', e);
+              const preferred = buildPreferredSignWords(detectedWord);
+              applyAvatarWordsWithAlphabetFallback(preferred.length > 0 ? preferred : expandToLetterSequence([detectedWord]));
+            }
+            return;
+          }
+
+          // ASL users: auto-convert detected word to GIFs
+          if (userPreference && userPreference.toLowerCase() === 'asl') {
+            try {
+              await fetch(`${FLASK_URL}/switch_dataset`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ dataset_type: 'ASL' })
+              });
+              const resp = await fetch(`${FLASK_URL}/convert_text_to_gifs`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text: detectedWord, dataset_type: 'ASL' })
+              });
+              if (resp.ok) {
+                const gifData = await resp.json();
+                if (gifData.success && Array.isArray(gifData.sentences) && gifData.sentences.length > 0) {
+                  const allGifPaths = [];
+                  gifData.sentences.forEach(s => Array.isArray(s.gif_paths) && allGifPaths.push(...s.gif_paths));
+                  if (allGifPaths.length > 0) {
+                    setReceivedGifs(allGifPaths);
+                    setIsReceivingGifs(true);
+                  }
+                }
+              }
+            } catch (e) {
+              console.error('ASL GIF playback failed:', e);
+            }
+          }
         });
 
         // Listen for text messages and convert to sign language based on user preference
@@ -173,7 +346,7 @@ const VideoCall = ({ userPreference = 'text' }) => {
           else if (userPreference.toUpperCase() === 'ISL') {
             try {
               console.log('Converting received text to ISL avatar signs...');
-              const response = await fetch('http://localhost:5000/convert_text_to_avatar', {
+              const response = await fetch(`${FLASK_URL}/convert_text_to_avatar`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ text: data.message })
@@ -185,10 +358,18 @@ const VideoCall = ({ userPreference = 'text' }) => {
               const json = await response.json();
               if (json.success && json.result && Array.isArray(json.result.sign_words)) {
                 console.log('Received ISL sign words:', json.result.sign_words);
-                // Apply client-side fallback to fingerspell unknown words
-                setAvatarSignWords(expandToLetterSequence(json.result.sign_words));
+                const words = json.result.sign_words;
+                if (words.length > 0) {
+                  const normalized = normalizeSignWords(words);
+                  applyAvatarWordsWithAlphabetFallback(normalized);
+                } else {
+                  const preferred = buildPreferredSignWords(data.message);
+                  applyAvatarWordsWithAlphabetFallback(preferred.length > 0 ? preferred : expandToLetterSequence([data.message]));
+                }
               } else {
                 console.warn('No ISL sign words returned for text:', data.message);
+                const preferred = buildPreferredSignWords(data.message);
+                applyAvatarWordsWithAlphabetFallback(preferred.length > 0 ? preferred : expandToLetterSequence([data.message]));
               }
             } catch (e) {
               console.error('Error converting text to ISL avatar:', e);
@@ -200,7 +381,7 @@ const VideoCall = ({ userPreference = 'text' }) => {
             try {
               const datasetType = userPreference.toUpperCase();
               console.log(`Switching to ${datasetType} dataset`);
-              const switchResponse = await fetch('http://localhost:5000/switch_dataset', {
+              const switchResponse = await fetch(`${FLASK_URL}/switch_dataset`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ dataset_type: datasetType })
@@ -211,7 +392,7 @@ const VideoCall = ({ userPreference = 'text' }) => {
               }
               await switchResponse.json();
               console.log(`Converting text "${data.message}" to GIFs using ${datasetType}`);
-              const response = await fetch('http://localhost:5000/convert_text_to_gifs', {
+              const response = await fetch(`${FLASK_URL}/convert_text_to_gifs`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ text: data.message, dataset_type: datasetType })
@@ -251,100 +432,241 @@ const VideoCall = ({ userPreference = 'text' }) => {
     // Load available ISL words
     loadAvailableIslWords();
 
+    // Do not auto-start; user will control with Start Translation button
+
+    // Check STT backend status once at startup
+    checkSttStatus();
+
     return () => {
-      if (mockPeer && !mockPeer.destroyed) {
-        mockPeer.destroy();
-      }
+      try {
+        socket.off('webrtc_peer_joined');
+        socket.off('webrtc_offer');
+        socket.off('webrtc_answer');
+        socket.off('webrtc_ice_candidate');
+        if (pcRef.current) {
+          pcRef.current.getSenders().forEach(s => pcRef.current.removeTrack(s));
+          pcRef.current.close();
+          pcRef.current = null;
+        }
+        if (localStreamRef.current) {
+          localStreamRef.current.getTracks().forEach(t => t.stop());
+          localStreamRef.current = null;
+        }
+      } catch {}
     };
   }, []);
 
+  // Keep overlay canvas size in sync with video element size
+  useEffect(() => {
+    const syncOverlaySize = () => {
+      const video = myVideo.current;
+      const overlay = overlayRef.current;
+      if (!video || !overlay) return;
+      const w = video.videoWidth || video.clientWidth || 640;
+      const h = video.videoHeight || video.clientHeight || 480;
+      if (w && h && (overlay.width !== w || overlay.height !== h)) {
+        overlay.width = w;
+        overlay.height = h;
+      }
+    };
+    const interval = setInterval(syncOverlaySize, 500);
+    return () => clearInterval(interval);
+  }, []);
+
+  const checkSttStatus = async () => {
+    try {
+      const res = await fetch(`${FLASK_URL}/stt_debug_status`);
+      if (!res.ok) return;
+      const j = await res.json();
+      setSttLoaded(Boolean(j.loaded));
+      setSttModelPath(j.model_path || '');
+    } catch (e) {
+      // ignore
+    }
+  };
+
   const loadAvailableIslWords = async () => {
     try {
-      const response = await fetch("http://localhost:5000/get_isl_words");
+      const response = await fetch(`${FLASK_URL}/get_isl_words`);
       const data = await response.json();
-      setAvailableIslWords(data.isl_words);
+      const words = Array.isArray(data.isl_words) ? data.isl_words : [];
+      setAvailableIslWords(words.map(w => (w || '').toLowerCase()));
     } catch (error) {
       console.error("Error loading ISL words:", error);
     }
   };
 
-  const callUser = () => {
-    if (peer && remotePeerId) {
-      navigator.mediaDevices.getUserMedia({ video: true, audio: true })
-        .then((stream) => {
-          console.log("Initiating call to:", remotePeerId);
-          // For now, just show a message that the call feature is in demo mode
-          setError("Call feature is in demo mode. Peer ID is displayed for testing purposes.");
-          
-          // In a real implementation, this would use WebRTC signaling
-          const call = peer.call(remotePeerId, stream);
-          call.on("stream", (userStream) => {
-            remoteVideo.current.srcObject = userStream;
-            console.log("Call connected successfully");
-          });
-          call.on("error", (err) => {
-            console.error("Call error:", err);
-            setError("Call failed: " + err.message);
-          });
-        })
-        .catch((err) => {
-          console.error("Media access error:", err);
-          setError("Could not access camera/microphone: " + err.message);
-        });
-    } else {
-      setError("Enter a valid Peer ID to call.");
+  const callUser = async () => {
+    try {
+      if (!pcRef.current || !remoteSocketId) {
+        setError("Connection not ready yet. Please wait.");
+        return;
+      }
+      const offer = await pcRef.current.createOffer();
+      await pcRef.current.setLocalDescription(offer);
+      socket.emit('webrtc_offer', { to: remoteSocketId, sdp: offer });
+      console.log('Manual call initiated (offer sent).');
+    } catch (err) {
+      console.error('Manual call error:', err);
+      setError('Call failed: ' + err.message);
     }
   };
 
   const startRealTimeTranslation = () => {
     setIsTranslating(true);
+    isTranslatingRef.current = true;
     setError("");
     
-    const translateInterval = setInterval(async () => {
-      if (!isTranslating) {
-        clearInterval(translateInterval);
+    const loop = async () => {
+      // Check the ref instead of the state variable to avoid closure issues
+      if (!isTranslatingRef.current) {
+        console.log('Translation stopped, exiting loop');
         return;
       }
-
+      
       try {
-        const response = await fetch("http://localhost:5000/translate_realtime", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-        });
+        const video = myVideo.current;
+        const canvas = canvasRef.current;
         
-        if (!response.ok) {
-          throw new Error(`HTTP error! status: ${response.status}`);
-        }
-        
-        const data = await response.json();
-        
-        if (data.error) {
-          setError(data.error);
+        // Check if video is ready and has valid dimensions
+        if (!video || !canvas) {
+          console.warn('Video or canvas not available');
+          if (isTranslatingRef.current) setTimeout(loop, 800);
           return;
         }
-
-        setTranslation(data.translation);
-        setConfidence(data.confidence);
-
-        // Add to history if it's a meaningful translation
-        if (data.translation && data.translation !== "NO_HANDS_DETECTED" && data.translation !== "UNCERTAIN") {
-          setTranslationHistory(prev => [...prev, {
-            text: data.translation,
-            confidence: data.confidence,
-            timestamp: new Date().toLocaleTimeString()
-          }]);
+        
+        const videoWidth = video.videoWidth || video.clientWidth || 640;
+        const videoHeight = video.videoHeight || video.clientHeight || 480;
+        
+        // Ensure video is actually playing and has valid dimensions
+        if (videoWidth === 0 || videoHeight === 0) {
+          console.warn('Video not ready, dimensions:', videoWidth, videoHeight);
+          if (isTranslatingRef.current) setTimeout(loop, 800);
+          return;
         }
-      } catch (error) {
-        setError("Translation error: " + error.message);
+        
+        const ctx = canvas.getContext('2d');
+        canvas.width = videoWidth;
+        canvas.height = videoHeight;
+        
+        // Draw the current video frame to canvas
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        
+        // Extract frame as blob
+        await new Promise((resolve) => {
+          canvas.toBlob(async (blob) => {
+            if (!blob) {
+              console.error('Failed to create blob from canvas');
+              resolve();
+              return;
+            }
+            
+            try {
+              const formData = new FormData();
+              formData.append('image', blob, 'frame.jpg');
+              formData.append('session_id', peerId || 'default');
+              
+              console.log('Sending frame to backend...');
+              const response = await fetch(`${FLASK_URL}/stt_predict_image`, { 
+                method: 'POST', 
+                body: formData 
+              });
+              
+              if (response.ok) {
+                const data = await response.json();
+                if (!data.error) {
+                  const detectedText = data.text || data.translation || '';
+                  const conf = typeof data.confidence === 'number' ? data.confidence : 0;
+                  setTranslation(detectedText);
+                  setConfidence(conf);
+                  setNumHands(typeof data.num_hands === 'number' ? data.num_hands : (detectedText && detectedText !== 'NO_HANDS_DETECTED' ? 1 : 0));
+                  if (typeof data.frames_buffered === 'number') setFramesBuffered(data.frames_buffered);
+                  if (typeof data.frames_needed === 'number') setFramesNeeded(data.frames_needed);
+                  
+                  console.log(`Frame processed: ${data.frames_buffered || 0}/${data.frames_needed || 0} frames, detected: ${detectedText}, model: ${data.model_type || 'unknown'}, confidence: ${conf}`);
+                  
+                  // Show detection even if uncertain, but with lower confidence
+                  if (detectedText && detectedText !== 'NO_HANDS_DETECTED') {
+                    // For word model, show results with moderate confidence (0.3)
+                    // For sequence model, require higher confidence
+                    const shouldShow = data.model_type === 'word' 
+                      ? (detectedText !== 'UNCERTAIN' && conf > 0.3)
+                      : data.model_type === 'alphabet'
+                      ? (detectedText !== 'UNCERTAIN' && conf > 0.05)
+                      : (detectedText !== 'UNCERTAIN' && conf > 0.5);
+                    
+                    if (shouldShow) {
+                      setTranslationHistory(prev => [...prev, { text: detectedText, confidence: conf, timestamp: new Date().toLocaleTimeString() }]);
+                      // Send detected word to connected users (especially text users)
+                      console.log(`[SIGN USER] Sending detected word "${detectedText}" to connected users (confidence: ${conf.toFixed(3)})`);
+                      socket.emit('share_realtime_translation', { 
+                        translation: detectedText, 
+                        confidence: conf, 
+                        senderId: peerId,
+                        model_type: data.model_type || 'unknown'
+                      });
+                    } else if ((data.model_type === 'word' || data.model_type === 'alphabet') && conf > 0.01) {
+                      // Even if confidence is very low, show it for debugging (but don't add to history)
+                      console.log(`[DEBUG] Low confidence detection: ${detectedText} (${conf})`);
+                    }
+                  }
+                  
+                  // Draw hand landmarks overlay if present
+                  try {
+                    const overlay = overlayRef.current;
+                    if (overlay && data.hand_landmarks) {
+                      const ctx2 = overlay.getContext('2d');
+                      const w = overlay.width;
+                      const h = overlay.height;
+                      ctx2.clearRect(0, 0, w, h);
+                      const drawPoints = (pts, color) => {
+                        ctx2.fillStyle = color;
+                        ctx2.strokeStyle = color;
+                        for (const p of pts) {
+                          const x = Math.max(0, Math.min(w, p.x * w));
+                          const y = Math.max(0, Math.min(h, p.y * h));
+                          ctx2.beginPath();
+                          ctx2.arc(x, y, 3, 0, Math.PI * 2);
+                          ctx2.fill();
+                        }
+                      };
+                      drawPoints(data.hand_landmarks.left || [], '#00ff88');
+                      drawPoints(data.hand_landmarks.right || [], '#ffcc00');
+                    }
+                  } catch (e) {
+                    console.warn('Error drawing landmarks:', e);
+                  }
+                } else {
+                  console.error('Backend error:', data.error);
+                }
+              } else {
+                console.error('Backend request failed:', response.status, response.statusText);
+              }
+            } catch (e) {
+              console.error('Error processing frame:', e);
+            } finally {
+              resolve();
+            }
+          }, 'image/jpeg', 0.95);
+        });
+      } catch (e) {
+        console.error('Error in translation loop:', e);
+      } finally {
+        // Continue loop if still translating
+        // Use a shorter interval (500ms) to capture frames faster for better detection
+        if (isTranslatingRef.current) {
+          setTimeout(loop, 500);
+        }
       }
-    }, 1000); // Translate every second
-
-    // Cleanup function
-    return () => clearInterval(translateInterval);
+    };
+    
+    // Start the loop
+    loop();
   };
 
   const stopRealTimeTranslation = () => {
     setIsTranslating(false);
+    isTranslatingRef.current = false;
   };
 
   const clearHistory = () => {
@@ -363,7 +685,7 @@ const VideoCall = ({ userPreference = 'text' }) => {
     }
 
     try {
-      const response = await fetch("http://localhost:5000/text_to_sign", {
+      const response = await fetch(`${FLASK_URL}/text_to_sign`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: inputText }),
@@ -405,7 +727,7 @@ const VideoCall = ({ userPreference = 'text' }) => {
     }
 
     try {
-      const response = await fetch("http://localhost:5000/text_to_isl", {
+      const response = await fetch(`${FLASK_URL}/text_to_isl`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: inputText }),
@@ -463,7 +785,7 @@ const VideoCall = ({ userPreference = 'text' }) => {
         });
       } else if (userPreference.toUpperCase() === "ISL" || userPreference.toUpperCase() === "ASL") {
         // ISL user: Use animated avatar
-        const response = await fetch("http://localhost:5000/convert_text_to_avatar", {
+        const response = await fetch(`${FLASK_URL}/convert_text_to_avatar`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text: inputText }),
@@ -479,9 +801,16 @@ const VideoCall = ({ userPreference = 'text' }) => {
           return;
         }
 
-        // Update local avatar with sign words (fingerspell fallback applied)
+        // Update local avatar with sign words (prefer provided words; else dataset words; else letters)
         console.log('🎬 Avatar sign words:', data.result.sign_words);
-        setAvatarSignWords(expandToLetterSequence(data.result.sign_words));
+        const signWords = data.result.sign_words || [];
+        if (signWords.length > 0) {
+          const normalized = normalizeSignWords(signWords);
+          applyAvatarWordsWithAlphabetFallback(normalized);
+        } else {
+          const preferred = buildPreferredSignWords(inputText);
+          applyAvatarWordsWithAlphabetFallback(preferred.length > 0 ? preferred : expandToLetterSequence([inputText]));
+        }
 
         // Send sign words to the other person via Socket.IO (only if connected)
         if (isConnected) {
@@ -497,13 +826,13 @@ const VideoCall = ({ userPreference = 'text' }) => {
         const datasetType = userPreference.toUpperCase();
         
         // First switch to the correct dataset
-        await fetch("http://localhost:5000/switch_dataset", {
+        await fetch(`${FLASK_URL}/switch_dataset`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ dataset_type: datasetType }),
         });
         
-        const response = await fetch("http://localhost:5000/convert_text_to_gifs", {
+        const response = await fetch(`${FLASK_URL}/convert_text_to_gifs`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ 
@@ -641,12 +970,22 @@ const VideoCall = ({ userPreference = 'text' }) => {
         <div className="video-section">
           <div className="video-container">
             <h3>📹 Your Video</h3>
-            <video 
-              ref={myVideo} 
-              autoPlay 
-              muted 
-              className="video-stream"
-            />
+            <div style={{ position: 'relative', display: 'inline-block' }}>
+              <video 
+                ref={myVideo} 
+                autoPlay 
+                muted 
+                className="video-stream"
+                style={{ display: 'block' }}
+              />
+              <canvas 
+                ref={overlayRef}
+                style={{ position: 'absolute', left: 0, top: 0, pointerEvents: 'none' }}
+                width={640}
+                height={480}
+              />
+            </div>
+            <canvas ref={canvasRef} style={{ display: 'none' }} />
           </div>
           
           <div className="video-container">
@@ -662,6 +1001,14 @@ const VideoCall = ({ userPreference = 'text' }) => {
         <div className="controls-section">
           <div className="peer-controls">
             <h3>📞 Video Call Setup</h3>
+            {sttLoaded !== null && (
+              <div className="input-group">
+                <label>STT Model:</label>
+                <div className="current-mode">
+                  {sttLoaded ? `Loaded ✓ (${sttModelPath || 'model found'})` : 'Not loaded ✗'}
+                </div>
+              </div>
+            )}
             <div className="input-group">
               <label>Your ID:</label>
               <input
@@ -746,7 +1093,41 @@ const VideoCall = ({ userPreference = 'text' }) => {
                 )}
               </ul>
             </div>
-          </div>
+            </div>
+
+          {(userPreference === 'isl' || userPreference === 'asl' || userPreference === 'bsl') && (
+            <div className="realtime-stt-controls">
+              <h3>🕒 Real-time Sign → Text</h3>
+              <div className="detection-buttons">
+                {!isTranslating ? (
+                  <button onClick={startRealTimeTranslation} className="start-detection-button">
+                    ▶️ Start Translation
+                  </button>
+                ) : (
+                  <button onClick={stopRealTimeTranslation} className="stop-detection-button">
+                    ⏹️ Stop Translation
+                  </button>
+                )}
+              </div>
+              <div className="detection-status">
+                <span className={`status-indicator ${numHands > 0 ? 'connected' : 'disconnected'}`}>
+                  {numHands > 0 ? `🖐️ Hands detected: ${numHands}` : '🙌 No hands detected'}
+                </span>
+                <span style={{ marginLeft: 12 }}>
+                  📷 Frames: {framesBuffered}/{framesNeeded}
+                </span>
+              </div>
+              <div className="current-detection">
+                <h4>Current Detection:</h4>
+                <div className="detection-display">
+                  <span className="detection-text">{translation || 'No sign detected yet'}</span>
+                  {confidence > 0 && (
+                    <span className="confidence">Confidence: {(confidence * 100).toFixed(1)}%</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Animated Avatar Player Section (for ISL/ASL users) */}
@@ -764,12 +1145,18 @@ const VideoCall = ({ userPreference = 'text' }) => {
         {/* Received Text Messages Section (for text users) */}
         {userPreference === 'text' && receivedMessages.length > 0 && (
           <div className="received-messages-section">
-            <h3>💬 Received Text Messages (You are in TEXT mode)</h3>
+            <h3>💬 Received Messages (You are in TEXT mode)</h3>
             <div className="messages-list">
               {receivedMessages.map((msg, index) => (
-                <div key={index} className="message-item">
+                <div key={index} className={`message-item ${msg.type === 'sign_detection' ? 'sign-detection' : ''}`}>
                   <div className="message-content">
                     <strong>{msg.sender}:</strong> {msg.message}
+                    {msg.type === 'sign_detection' && (
+                      <span className="sign-detection-badge"> 🤟 Detected Sign</span>
+                    )}
+                    {msg.confidence && msg.type === 'sign_detection' && (
+                      <span className="confidence-badge"> ({(msg.confidence * 100).toFixed(1)}% confidence)</span>
+                    )}
                   </div>
                   <div className="message-time">
                     {new Date(msg.timestamp).toLocaleTimeString()}
@@ -797,7 +1184,7 @@ const VideoCall = ({ userPreference = 'text' }) => {
                 {receivedGifs.map((gifPath, index) => (
                   <div key={index} className="gif-item">
                     <img 
-                      src={`http://localhost:5000/serve_gif?path=${encodeURIComponent(gifPath)}`}
+                      src={`${FLASK_URL}/serve_gif?path=${encodeURIComponent(gifPath)}`}
                       alt={`Sign language GIF ${index + 1}`}
                       className="received-gif"
                     />

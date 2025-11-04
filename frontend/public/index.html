@@ -4,6 +4,21 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Sign Language Translator</title>
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self';
+                   script-src 'self' 'unsafe-inline' 'unsafe-eval';
+                   style-src 'self' 'unsafe-inline';
+                   img-src 'self' data: https://localhost:5000 http://localhost:5000 https://192.168.0.175:5000 http://192.168.0.175:5000;
+                   connect-src 'self'
+                                https://localhost:3001 https://localhost:5000
+                                http://localhost:3001 http://localhost:5000
+                                wss://localhost:3001 ws://localhost:3001
+                                https://192.168.0.175:3001 https://192.168.0.175:5000
+                                http://192.168.0.175:3001 http://192.168.0.175:5000
+                                wss://192.168.0.175:3001 ws://192.168.0.175:3001;
+                   font-src 'self';
+                   base-uri 'self';
+                   form-action 'self';">
     
     <!-- ISL Avatar Player CSS and JS -->
     <link rel="stylesheet" href="%PUBLIC_URL%/css/cwasa.css" />

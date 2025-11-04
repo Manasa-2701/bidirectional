@@ -234,3 +234,8 @@ Enjoy your enhanced ISL text-to-sign converter! 🙏
 
 
 
+
+
+
+
+

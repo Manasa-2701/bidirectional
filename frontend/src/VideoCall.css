@@ -930,6 +930,30 @@
   border-left: 4px solid #667eea;
 }
 
+.message-item.sign-detection {
+  background: #e7f3ff;
+  border-left: 4px solid #4CAF50;
+}
+
+.sign-detection-badge {
+  display: inline-block;
+  background: #4CAF50;
+  color: white;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 0.75rem;
+  margin-left: 8px;
+  font-weight: 600;
+}
+
+.confidence-badge {
+  display: inline-block;
+  color: #666;
+  font-size: 0.85rem;
+  margin-left: 5px;
+  font-style: italic;
+}
+
 .message-content {
   color: #333;
   margin-bottom: 5px;
